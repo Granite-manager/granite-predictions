@@ -1,18 +1,26 @@
-"""Point-in-time snapshot features: one row per (deal, offset). Only events with ts < t are used."""
+"""Point-in-time snapshot features: one row per (deal, offset). Only events with ts < t are used.
+
+Env: OFFSETS="1,24,..." another grid of hours; PAIRS=file.parquet with (deal_id, t) scores those moments instead."""
+import os
 import numpy as np, pandas as pd
 
-OFFSETS_H = [1, 24, 72, 168, 336, 720, 1440, 2160]
+OFFSETS_H = [float(x) if "." in x else int(x) for x in os.environ.get("OFFSETS", "1,24,72,168,336,720,1440,2160").split(",")]
 D = pd.read_parquet("data/out/deals_raw.parquet")
 S = pd.read_parquet("data/out/static.parquet")
 EV = pd.read_parquet("data/out/events.parquet")
 
 D = D[~D.instant].copy()
-rows = []
-for off in OFFSETS_H:
-    t = D.created_at + pd.Timedelta(hours=off)
-    keep = t < D.end_t
-    rows.append(pd.DataFrame({"deal_id": D.id[keep], "off_h": off, "t": t[keep]}))
-SN = pd.concat(rows, ignore_index=True)
+if os.environ.get("PAIRS"):
+    SN = pd.read_parquet(os.environ["PAIRS"])[["deal_id", "t"]].drop_duplicates()
+    SN["off_h"] = ((SN.t - SN.deal_id.map(D.set_index("id").created_at)).dt.total_seconds() / 3600).round(1)
+    SN = SN[SN.deal_id.isin(D.id)].reset_index(drop=True)
+else:
+    rows = []
+    for off in OFFSETS_H:
+        t = D.created_at + pd.Timedelta(hours=off)
+        keep = t < D.end_t
+        rows.append(pd.DataFrame({"deal_id": D.id[keep], "off_h": off, "t": t[keep]}))
+    SN = pd.concat(rows, ignore_index=True)
 SN = SN.merge(D[["id", "created_at", "end_t", "label", "label_kind", "company_id", "user_id", "imported"]].rename(columns={"id": "deal_id"}), on="deal_id")
 SN["age_days"] = (SN.t - SN.created_at).dt.total_seconds() / 86400
 SN["days_to_end"] = (SN.end_t - SN.t).dt.total_seconds() / 86400  # NOT a feature, diagnostics only
@@ -34,7 +42,6 @@ EV = EV.merge(msg[["lat_in", "lat_out"]], left_index=True, right_index=True, how
 
 X = SN[["sid", "deal_id", "t", "created_at"]].merge(EV, on="deal_id")
 X = X[X.ts < X.t]
-import os
 if os.environ.get("AFTER_CREATE_ONLY"):
     X = X[X.ts >= X.created_at]  # experiment: drop everything dated before the deal
 X["ago_d"] = (X.t - X.ts).dt.total_seconds() / 86400

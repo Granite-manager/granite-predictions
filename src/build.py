@@ -6,10 +6,10 @@ Outputs (in out/):
   texts.parquet     text units (for embeddings) with deal_id, ts, kind
   snaps.parquet     one row per (deal, snapshot offset) with all point-in-time features
 """
-import json, re, math
+import json, re, math, os
 import numpy as np, pandas as pd
 
-CUTOFF = pd.Timestamp("2026-11-22")
+CUTOFF = pd.Timestamp(os.environ.get("CUTOFF", "2026-11-22"))  # data cut: deals created after it are ignored
 STALE_DAYS = 120
 OFFSETS_H = [1, 24, 72, 168, 336, 720, 1440, 2160]
 r = lambda k: pd.read_parquet(f"data/raw/{k}.parquet")
@@ -39,6 +39,10 @@ STAGE_MAP = {
     "In conversation": "contacted", "Contact Made - Awaiting Choices": "contacted",
     "Short Term Leads": "short_term", "Long Terms Lead": "long_term", "Long Term": "long_term",
     "Ready For Estimate": "ready_estimate", "Got a Quote": "quoted", "Awaiting Decision": "quoted",
+    # renamed or added in December 2026 (12/13: "Short Term Leads" became "Short Term Quote", same list id)
+    "Short Term Quote": "short_term", "Long Terms Quote": "long_term", "Long-term Contact": "long_term",
+    "Visited Showroom": "ready_estimate", "Quote Sent": "quoted", "Quote Send": "quoted", "Estimating": "ready_estimate",
+    "Request Received": "new", "Outreach Started": "attempted", "Target Account": "new", "Connected / Qualified": "contacted",
     "On Hold": "on_hold", "On-Hold": "won_pipe", "Closed Won": "closed_won", "Closed Lost": "closed_lost",
 }
 dl["stage"] = dl.name.map(STAGE_MAP)
