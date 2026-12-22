@@ -64,3 +64,40 @@ Fields without history that reps fill in during or after the sale are not used a
 - Useful: lead source and form fields, quote activity, pipeline stage, customer history, salesperson, engagement.
   Noise: city, zip3, zip demographics, phone area code, name, email address.
 - No rep action has a statistically proven effect yet; calls/texts are linked to only about 15% of deals.
+
+## Second round (2026-12-21)
+
+Live AUC 0.80 (deployed v2) -> 0.85, 90% range of the gain +0.026 .. +0.070. **All results, traps and open questions are in
+[docs/learnings.md](docs/learnings.md).** Nothing from this round is deployed.
+
+| Step | Script |
+|---|---|
+| Match invoices to customers (never through `customers.qbo_id`, which is set at the sale) | `src/invoices.py` |
+| Second feature set, proof-of-sale dates, sales typed in late | `src/feats2.py` |
+| Bench: monthly retrains with as-of labels, holdout, paired bootstrap | `src/lab.py`, `src/lab_models.py`, `src/lab_stack.py` |
+| Where the gain comes from, one change at a time | `src/lab_decomp.py` |
+| Head-to-head on live deals | `src/live_test.py` |
+| Decision-model answers (OpenAI `gpt-6-luna`, or Gemini Decision 2 on Vertex AI) and their checks | `src/decide.py`, `src/decide_check.py` |
+| Business facts; the output is private, keep it in `reports/private/` | `src/insights2.py` |
+| Compare two data pulls, learning curve (round 1 refresh) | `src/refresh_compare.py` |
+
+```sh
+export CUTOFF=2026-12-21T23:59:59 EVAL_MAX_CREATED=2026-08-23
+uv run python src/extract.py && uv run python src/invoices.py && uv run python src/build.py && uv run python src/geo.py
+uv run python src/snaps.py && uv run python src/feats2.py
+uv run python src/live_test.py pairs
+PAIRS=data/out/live_pairs.parquet SNAPS_OUT=data/out/live_snaps.parquet uv run python src/snaps.py
+SNAPS_OUT=data/out/live_snaps.parquet FEATS2_OUT=data/out/live_feats2.parquet uv run python src/feats2.py
+# OPENAI_API_KEY, or OPENAI_SECRET_ID + OPENAI_SECRET_FIELD in AWS; for Gemini: gcloud login and GCP_PROJECT
+uv run python src/decide.py docs && uv run python src/decide.py run openai && uv run python src/decide.py table openai
+DEC=openai uv run python src/lab_models.py lgbm_slow_em extratrees catboost
+DEC=openai uv run python src/live_test.py score
+```
+
+Rules added:
+
+- A deal with an invoice, install booking or (not cancelled) sale row after its creation counts as won, whatever its CRM status.
+  Snapshots after that date are dropped.
+- A deal with an invoice 1-90 days before its creation is a past sale typed in late: left out.
+- Not used: task deadlines (`act_overdue`) and customer names.
+- Keep `STAGE_MAP` in step with `deals_list`: stores rename their stages.

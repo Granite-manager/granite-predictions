@@ -1,9 +1,10 @@
 """Shared data loading, feature groups, target encoding and CV for experiments."""
+import os
 import numpy as np, pandas as pd, lightgbm as lgb
 from sklearn.model_selection import GroupKFold
 from sklearn.metrics import roc_auc_score, log_loss, brier_score_loss
 
-EVAL_MAX_CREATED = pd.Timestamp("2026-07-24")  # deals younger than 120 days at cutoff are censored
+EVAL_MAX_CREATED = pd.Timestamp(os.environ.get("EVAL_MAX_CREATED", "2026-07-24"))  # deals younger than 120 days at cutoff are censored
 HOLDOUT_FROM = pd.Timestamp("2026-04-01")
 
 HIGH_CARD = ["geo_zip", "geo_zip3", "geo_city", "geo_county", "ph_area", "ph_exchange", "lead_campaign", "lead_adset",
